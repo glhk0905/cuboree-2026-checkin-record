@@ -1,1 +1,266 @@
-PLACEHOLDER_REPLACE_WITH_FIXED
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Cuboree 2026 - 簽到紀錄</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: #000; color: #fff; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; min-height: 100vh; }
+  .page { display: none; padding: 20px; min-height: 100vh; flex-direction: column; }
+  .page.active { display: flex; }
+  h1 { text-align: center; margin-bottom: 25px; font-size: 24px; }
+  label { display: block; margin: 18px 0 10px; font-size: 18px; }
+  input, select { width: 100%; padding: 18px; font-size: 20px; border: 2px solid #444; border-radius: 12px; background: #111; color: #fff; }
+  input:focus, select:focus { outline: none; border-color: #ffd700; }
+  .btn { width: 100%; padding: 20px; font-size: 20px; font-weight: bold; border: none; border-radius: 12px; margin-top: 25px; cursor: pointer; }
+  .btn-primary { background: #ffd700; color: #000; }
+  .btn-back { position: absolute; top: 12px; left: 12px; padding: 16px 22px; font-size: 18px; background: #fff; color: #000; border: none; border-radius: 10px; font-weight: bold; z-index: 10; }
+  #reader { width: 100%; height: 50vh; margin: 10px 0 20px; border-radius: 16px; overflow: hidden; background: #111; }
+  #reader video { width: 100% !important; height: 100% !important; object-fit: cover; }
+  .error { color: #ff4444; font-size: 15px; margin-top: 8px; text-align: center; min-height: 20px; }
+  .status-screen { display: none; flex-direction: column; align-items: center; justify-content: center; text-align: center; min-height: 100vh; }
+  .status-screen.active { display: flex; }
+  .status-screen .icon { width: 140px; height: 140px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 70px; margin-bottom: 20px; }
+  .success .icon { background: #22c55e; color: #fff; }
+  .success h2 { color: #22c55e; font-size: 32px; }
+  .stored .icon { background: #f59e0b; color: #fff; }
+  .stored h2 { color: #f59e0b; font-size: 32px; }
+  .big-code { font-size: 72px; font-weight: bold; margin: 10px 0 20px; letter-spacing: 4px; }
+  .success .big-code { color: #22c55e; }
+  .stored .big-code { color: #f59e0b; }
+  .input-group { margin-top: 10px; }
+  #reader button, #reader a, #reader span, #reader div[style*="text-align"] { display: none !important; }
+</style>
+<script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+</head>
+<body>
+
+<div id="page1" class="page active">
+  <h1>Cuboree 2026<br>簽到紀錄</h1>
+  <label>簽到人姓名</label>
+  <input type="text" id="name" placeholder="請輸入姓名" required>
+  <label>簽到人聯絡電話</label>
+  <input type="tel" id="phone" placeholder="請輸入聯絡電話" inputmode="tel" required>
+  <label>簽到情況</label>
+  <select id="status">
+    <option value="">請選擇</option>
+    <option>缺席</option>
+    <option>中途離營</option>
+    <option>中途入營</option>
+    <option>尋求醫療協助</option>
+  </select>
+  <button class="btn btn-primary" onclick="goToPage2()">下一頁</button>
+</div>
+
+<div id="page2" class="page">
+  <button class="btn-back" onclick="stopAndGoBack()">返回</button>
+  <h1>掃描或輸入簽到編號</h1>
+  <div id="reader"></div>
+  <div class="input-group">
+    <label>簽到編號</label>
+    <input type="text" id="code" value="C" maxlength="4" inputmode="numeric" placeholder="C001" oninput="validateCodeInput()">
+    <div id="codeError" class="error"></div>
+  </div>
+  <button class="btn btn-primary" onclick="manualSubmit()">簽到</button>
+</div>
+
+<div id="statusSuccess" class="page status-screen success">
+  <div class="icon">✓</div>
+  <h2>簽到成功！</h2>
+  <div class="big-code" id="successCode"></div>
+  <p>1秒後自動返回掃描頁面</p>
+</div>
+<div id="statusStored" class="page status-screen stored">
+  <div class="icon">!</div>
+  <h2>已暫存</h2>
+  <div class="big-code" id="storedCode"></div>
+  <p>網絡恢復後會自動上傳</p>
+</div>
+
+<script>
+const FORM_URL = "https://docs.google.com/forms/d/e/1FAIpQLSc8um6Dh71VJiGT-9nQuNpwrvP43niRZQyoNKEXP6dMUROUWA/formResponse";
+
+// 需要你提供正確的 entry ID，以下是佔位，請之後用開發者工具取得真實 ID 後替換
+const ENTRIES = {
+  name: "entry.1808498641",      // 簽到人姓名
+  phone: "entry.506713834",     // 簽到人聯絡電話
+  date: "entry.1953809886",      // 簽到日期
+  status: "entry.1043864576",    // 簽到情況
+  code: "entry.789405298"       // 簽到編號
+};
+
+let html5QrCode = null;
+let currentName = "", currentPhone = "", currentStatus = "";
+
+function showPage(id) {
+  document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
+  document.getElementById(id).classList.add('active');
+}
+
+function goToPage2() {
+  currentName = document.getElementById('name').value.trim();
+  currentPhone = document.getElementById('phone').value.trim();
+  currentStatus = document.getElementById('status').value;
+  if (!currentName || !currentPhone || !currentStatus) {
+    alert('請填寫姓名、電話同選擇簽到情況');
+    return;
+  }
+  showPage('page2');
+  setTimeout(startScanner, 100);
+}
+
+function stopAndGoBack() {
+  if (html5QrCode) {
+    html5QrCode.stop().then(() => {
+      html5QrCode.clear();
+      html5QrCode = null;
+    }).catch(() => {});
+  }
+  showPage('page1');
+}
+
+function validateCodeInput() {
+  const input = document.getElementById('code');
+  let val = input.value.toUpperCase();
+  if (!val.startsWith('C')) val = 'C' + val.replace(/[^0-9]/g, '');
+  else val = 'C' + val.slice(1).replace(/[^0-9]/g, '').slice(0, 3);
+  input.value = val;
+  document.getElementById('codeError').textContent = '';
+}
+
+function isValidCode(code) {
+  return /^C\d{3}$/.test(code);
+}
+
+function manualSubmit() {
+  const code = document.getElementById('code').value.trim();
+  if (!isValidCode(code)) {
+    document.getElementById('codeError').textContent = '請輸入正確格式：C + 3位數字（例如 C001）';
+    return;
+  }
+  submitCheckin(code);
+}
+
+async function startScanner() {
+  if (html5QrCode) return;
+  const readerDiv = document.getElementById('reader');
+  readerDiv.innerHTML = '';
+  html5QrCode = new Html5Qrcode("reader");
+
+  const config = { fps: 10, qrbox: { width: 250, height: 250 } };
+
+  try {
+    await html5QrCode.start(
+      { facingMode: "environment" },
+      config,
+      onScanSuccess,
+      () => {}
+    );
+  } catch (err) {
+    console.error("Camera start failed:", err);
+    try {
+      const cameras = await Html5Qrcode.getCameras();
+      if (cameras && cameras.length) {
+        const rear = cameras.find(c => /back|rear|environment|後/i.test(c.label)) || cameras[cameras.length - 1];
+        await html5QrCode.start(rear.id, config, onScanSuccess, () => {});
+      }
+    } catch (e2) {
+      alert("無法開啟相機，請允許相機權限後重新整理，或改用手動輸入。");
+    }
+  }
+}
+
+function onScanSuccess(decodedText) {
+  const code = decodedText.trim().toUpperCase();
+  if (isValidCode(code)) {
+    document.getElementById('code').value = code;
+    if (html5QrCode) {
+      html5QrCode.stop().then(() => {
+        html5QrCode.clear();
+        html5QrCode = null;
+        submitCheckin(code);
+      }).catch(() => submitCheckin(code));
+    } else {
+      submitCheckin(code);
+    }
+  }
+}
+
+function submitCheckin(code) {
+  const now = new Date();
+  const data = {
+    name: currentName,
+    phone: currentPhone,
+    status: currentStatus,
+    code: code,
+    timestamp: now.toISOString()
+  };
+
+  if (navigator.onLine) {
+    sendToForm(data).then(() => showStatus('success', code)).catch(() => {
+      saveToQueue(data);
+      showStatus('stored', code);
+    });
+  } else {
+    saveToQueue(data);
+    showStatus('stored', code);
+  }
+}
+
+function sendToForm(data) {
+  const formData = new FormData();
+  formData.append(ENTRIES.name, data.name);
+  formData.append(ENTRIES.phone, data.phone);
+  formData.append(ENTRIES.status, data.status);
+  formData.append(ENTRIES.code, data.code);
+
+  const d = new Date(data.timestamp);
+  const yyyy = d.getFullYear();
+  const mm = String(d.getMonth() + 1).padStart(2, "0");
+  const dd = String(d.getDate()).padStart(2, "0");
+  formData.append(ENTRIES.date, yyyy + "-" + mm + "-" + dd);
+
+  return fetch(FORM_URL, { method: "POST", mode: "no-cors", body: formData });
+}
+
+function saveToQueue(data) {
+  const queue = JSON.parse(localStorage.getItem('checkinRecordQueue') || '[]');
+  queue.push(data);
+  localStorage.setItem('checkinRecordQueue', JSON.stringify(queue));
+}
+
+function showStatus(type, code) {
+  if (type === 'success') {
+    document.getElementById('successCode').textContent = code;
+  } else {
+    document.getElementById('storedCode').textContent = code;
+  }
+  showPage(type === 'success' ? 'statusSuccess' : 'statusStored');
+  setTimeout(() => {
+    showPage('page2');
+    document.getElementById('code').value = 'C';
+    document.getElementById('codeError').textContent = '';
+    startScanner();
+  }, 1000);
+}
+
+window.addEventListener('online', async () => {
+  const queue = JSON.parse(localStorage.getItem('checkinRecordQueue') || '[]');
+  if (queue.length === 0) return;
+  const remaining = [];
+  for (const item of queue) {
+    try { await sendToForm(item); } catch(e) { remaining.push(item); }
+  }
+  localStorage.setItem('checkinRecordQueue', JSON.stringify(remaining));
+});
+
+setInterval(() => {
+  if (navigator.onLine) {
+    const queue = JSON.parse(localStorage.getItem('checkinRecordQueue') || '[]');
+    if (queue.length > 0) window.dispatchEvent(new Event('online'));
+  }
+}, 10000);
+</script>
+</body>
+</html>
