@@ -216,10 +216,11 @@ function sendToForm(data) {
   formData.append(ENTRIES.code, data.code);
 
   const d = new Date(data.timestamp);
-  const yyyy = d.getFullYear();
-  const mm = String(d.getMonth() + 1).padStart(2, "0");
-  const dd = String(d.getDate()).padStart(2, "0");
-  formData.append(ENTRIES.date, yyyy + "-" + mm + "-" + dd);
+  formData.append(ENTRIES.date + "_year", d.getFullYear());
+  formData.append(ENTRIES.date + "_month", d.getMonth() + 1);
+  formData.append(ENTRIES.date + "_day", d.getDate());
+  formData.append(ENTRIES.date + "_hour", d.getHours());
+  formData.append(ENTRIES.date + "_minute", d.getMinutes());
 
   return fetch(FORM_URL, { method: "POST", mode: "no-cors", body: formData });
 }
